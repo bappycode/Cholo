@@ -1,0 +1,11 @@
+# dependencies
+node_modules
+
+# build output
+.next
+dist
+
+# environment files (keep an .env.example if you want to share variable names)
+.env
+.env.*
+!.env.example
