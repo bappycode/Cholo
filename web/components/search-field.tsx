@@ -1,5 +1,8 @@
 import type { LucideIcon } from "lucide-react"
 
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+
 type SearchFieldProps = {
   name: string
   label: string
@@ -16,21 +19,22 @@ export function SearchField({
   icon: Icon,
 }: SearchFieldProps) {
   return (
-    <label className="flex flex-col gap-1 text-sm font-medium text-ink/70">
-      {label}
-      <span className="relative">
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={name}>{label}</Label>
+      <div className="relative">
         <Icon
-          className="absolute top-1/2 left-0 size-5 -translate-y-1/2 text-brand"
+          className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden
         />
-        <input
+        <Input
+          id={name}
           name={name}
           type={type}
           placeholder={placeholder}
           required
-          className="h-12 w-full border-b-2 border-ink/15 bg-transparent pl-8 text-lg font-semibold text-ink outline-none placeholder:font-normal placeholder:text-ink/30 focus:border-brand"
+          className="h-11 pl-9"
         />
-      </span>
-    </label>
+      </div>
+    </div>
   )
 }

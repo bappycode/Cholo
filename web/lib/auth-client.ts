@@ -1,12 +1,12 @@
 import { createAuthClient } from "better-auth/react"
-import { auth } from "./auth"
 import { inferAdditionalFields } from "better-auth/client/plugins"
+
+import type { auth } from "./auth"
+
+// One client for the whole app, so sign in, sign up and sign out all update the same session.
 export const authClient = createAuthClient({
-    /** The base URL of the server (optional if you're using the same domain) */
-    baseURL: "http://localhost:3000",
-     plugins: [
-    inferAdditionalFields<typeof auth>(),
-  ],
+  baseURL: "http://localhost:3000",
+  plugins: [inferAdditionalFields<typeof auth>()],
 })
 
-export const { signIn, signUp, useSession } = createAuthClient()
+export const { signIn, signUp, signOut, useSession } = authClient

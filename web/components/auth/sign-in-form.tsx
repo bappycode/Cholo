@@ -2,25 +2,36 @@
 
 import type { FormEvent } from "react"
 import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 
 import { FormField } from "@/components/auth/form-field"
 import { GoogleButton } from "@/components/auth/google-button"
 import { OrDivider } from "@/components/auth/or-divider"
 import { SubmitButton } from "@/components/auth/submit-button"
 import { authClient } from "@/lib/auth-client"
+import { getSafeRedirect } from "@/lib/redirect"
 
-export async function SignInForm() {
+export function SignInForm() {
+  const router = useRouter()
+  const next = useSearchParams().get("next")
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
     const email = String(formData.get("email") ?? "")
     const password = String(formData.get("password") ?? "")
-    const {data, error} = await authClient.signIn.email({
+    const { error } = await authClient.signIn.email({
       email,
       password,
-      callbackURL: 'http://localhost:3000',
     })
-    console.log("Sign in response:", {data, error})
+
+    if (error) {
+      console.error(error)
+      return
+    }
+
+    router.push(getSafeRedirect(next))
+    router.refresh()
   }
 
   function handleGoogle() {
@@ -49,7 +60,7 @@ export async function SignInForm() {
 
         <Link
           href="/forgot-password"
-          className="self-end text-sm font-medium text-brand hover:underline"
+          className="self-end text-sm font-medium text-primary hover:underline"
         >
           Forgot password?
         </Link>

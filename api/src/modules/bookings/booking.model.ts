@@ -1,3 +1,4 @@
+import { ObjectId } from "mongodb";
 import { db } from "../../config/db.ts";
 export type BookingStatus = "Initiated" | "Awaiting Payment" | "Confirmed" | "Closed";
 
@@ -15,10 +16,22 @@ export interface CommissionSnapshot {
   snapshotAt: string;       // ISO 8601 UTC
 }
 
+// What was booked, kept with the booking so it still reads right if the bus changes.
+export interface TripSnapshot {
+  busId: string;
+  routeIndex: number;
+  date: string;             // "YYYY-MM-DD", Bangladesh time
+  busName: string;
+  from: string;
+  to: string;
+  departureTime: string;    // "HH:mm", Bangladesh time
+}
+
 export interface Booking {
-  _id?: string;             // MongoDB adds it; use ObjectId if you read it raw
+  _id?: ObjectId;
   customerId: string;
-  tripId: string;
+  tripId: string;           // "<busId>:<routeIndex>:<date>"
+  trip: TripSnapshot;
   operatorId: string;
   seats: BookingSeat[];
   status: BookingStatus;

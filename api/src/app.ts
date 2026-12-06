@@ -6,6 +6,7 @@ const app: Express = express();
 app.get('/', (req: Request, res: Response) => {
   res.send('Cholo API is running');
 });
+app.use(express.json());
 app.use('/api/v1',router);
 
 export default app;

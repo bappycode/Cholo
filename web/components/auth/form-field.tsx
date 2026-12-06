@@ -1,3 +1,6 @@
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+
 type FormFieldProps = {
   name: string
   label: string
@@ -16,17 +19,18 @@ export function FormField({
   minLength,
 }: FormFieldProps) {
   return (
-    <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
-      {label}
-      <input
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={name}>{label}</Label>
+      <Input
+        id={name}
         name={name}
         type={type}
         placeholder={placeholder}
         autoComplete={autoComplete}
         minLength={minLength}
         required
-        className="h-12 rounded-xl border border-ink/15 px-4 text-base outline-none placeholder:text-ink/30 focus:border-brand focus:ring-3 focus:ring-brand/20"
+        className="h-11"
       />
-    </label>
+    </div>
   )
 }

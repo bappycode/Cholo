@@ -1,15 +1,19 @@
+import { Button } from "@/components/ui/button"
+
 type GoogleButtonProps = {
   onClick: () => void
 }
 
 export function GoogleButton({ onClick }: GoogleButtonProps) {
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
+      size="lg"
       onClick={onClick}
-      className="h-12 w-full rounded-full border border-ink/15 font-semibold text-ink transition-colors hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+      className="h-11 w-full text-base"
     >
       Continue with Google
-    </button>
+    </Button>
   )
 }

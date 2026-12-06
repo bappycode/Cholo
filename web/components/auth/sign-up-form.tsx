@@ -1,30 +1,38 @@
 "use client"
 
 import type { FormEvent } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 
 import { FormField } from "@/components/auth/form-field"
 import { GoogleButton } from "@/components/auth/google-button"
 import { OrDivider } from "@/components/auth/or-divider"
-import { RolePicker } from "@/components/auth/role-picker"
 import { SubmitButton } from "@/components/auth/submit-button"
 import { authClient } from "@/lib/auth-client"
+import { getSafeRedirect } from "@/lib/redirect"
 
 export function SignUpForm() {
+  const router = useRouter()
+  const next = useSearchParams().get("next")
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
     const name = formData.get("name")?.toString() ?? ""
     const email = formData.get("email")?.toString() ?? ""
     const password = formData.get("password")?.toString() ?? ""
-    const role = formData.get("role")?.toString() ?? ""
-    const {data, error} = await authClient.signUp.email({
+    const { error } = await authClient.signUp.email({
       email,
       password,
       name,
-      role,
-      callbackURL: 'http://localhost:3000',
     })
-    console.log("Sign up response:", {data, error})
+
+    if (error) {
+      console.error(error)
+      return
+    }
+
+    router.push(getSafeRedirect(next))
+    router.refresh()
   }
 
   function handleGoogle() {
@@ -33,8 +41,6 @@ export function SignUpForm() {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-      <RolePicker />
-
       <FormField name="name" label="Full name" autoComplete="name" />
       <FormField
         name="email"

@@ -2,12 +2,18 @@ import Router from 'express';
 import availabilityRouter from '../modules/availablity/availablity.route.ts';
 import bookingsRouter from '../modules/bookings/booking.route.ts';
 import busRouter from '../modules/bus/bus.routes.ts';
+import operatorBusesRouter from '../modules/operator-buses/operator-bus.routes.ts';
 import { paymentRouter } from '../modules/payment/payment.routes.ts';
+import tripsRouter from '../modules/trips/trip.routes.ts';
+import usersRouter from '../modules/users/user.routes.ts';
 const router = Router();
 
 router.use('/bookings', bookingsRouter);
 router.use('/availability', availabilityRouter);
 router.use('/buses', busRouter);
+router.use('/operator-buses', operatorBusesRouter);
 router.use('/payments/ipn', paymentRouter);
+router.use('/trips', tripsRouter);
+router.use('/users', usersRouter);
 
 export default router;
