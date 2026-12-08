@@ -33,11 +33,30 @@ const createBooking = async (req: Request, res: Response) => {
       seatTaken: [409, "One of those seats was just taken. Please choose again."],
     } as const;
     const [status, error] = failures[result.error];
-    res.status(status).send({ error });
+    res.status(status).send({ error, code: result.error });
     return;
   }
 
   res.status(201).send({ booking: result.booking });
+};
+
+// Pay: hold the seats while the passenger pays.
+const holdBooking = async (req: Request<{ id: string }>, res: Response) => {
+  const result = await bookingsService.holdBooking(res.locals.passengerId, req.params.id);
+
+  if ("error" in result) {
+    const failures = {
+      notFound: [404, "Booking not found."],
+      notPayable: [409, "This booking can no longer be paid. Please choose your seats again."],
+      departed: [409, "This bus has already left."],
+      seatTaken: [409, "One of those seats was just taken. Please choose again."],
+    } as const;
+    const [status, error] = failures[result.error];
+    res.status(status).send({ error, code: result.error });
+    return;
+  }
+
+  res.send({ booking: result.booking });
 };
 
 const getMyBooking = async (req: Request<{ id: string }>, res: Response) => {
@@ -53,5 +72,6 @@ const getMyBooking = async (req: Request<{ id: string }>, res: Response) => {
 export const bookingsController = {
     getAllBookings,
     createBooking,
+    holdBooking,
     getMyBooking,
 }

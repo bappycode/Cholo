@@ -4,10 +4,10 @@ import { buildSeatRows } from "../operator-buses/bus-template.ts";
 import { hasDeparted } from "../trips/trip-date.ts";
 import { findTripBus, makeTripId } from "../trips/trip.service.ts";
 import { bookingsCollection, type Booking } from "./booking.model.ts";
-import { ensureSeatClaimIndex, seatClaimsCollection } from "./seat-claim.model.ts";
+import { activeClaimFilter, ensureSeatClaimIndex, seatClaimsCollection } from "./seat-claim.model.ts";
 
 export const MAX_SEATS_PER_BOOKING = 6;
-const HOLD_MINUTES = 5; // seats are held this long while the passenger pays (decision 0019)
+const HOLD_MINUTES = 5; // seats are held this long after the passenger clicks Pay (decision 0020)
 const DUPLICATE_KEY_ERROR = 11000;
 
 export interface NewBooking {
@@ -17,9 +17,23 @@ export interface NewBooking {
   seats: string[];
 }
 
+type BookingResponse = ReturnType<typeof toBookingResponse>;
+
 type CreateResult =
-  | { booking: ReturnType<typeof toBookingResponse> }
+  | { booking: BookingResponse }
   | { error: "tripNotFound" | "departed" | "invalidSeats" | "seatTaken" };
+
+type HoldResult =
+  | { booking: BookingResponse }
+  | { error: "notFound" | "notPayable" | "departed" | "seatTaken" };
+
+type ConfirmResult =
+  | { booking: BookingResponse }
+  | { error: "notFound" | "notPayable" | "holdEnded" };
+
+type ReleaseResult =
+  | { booking: BookingResponse }
+  | { error: "notFound" | "alreadyConfirmed" };
 
 const toBookingResponse = (booking: Booking) => ({
   id: booking._id!.toString(),
@@ -29,6 +43,11 @@ const toBookingResponse = (booking: Booking) => ({
   fareTotalPaisa: booking.fareTotalPaisa,
   holdExpiresAt: booking.holdExpiresAt,
 });
+
+const nowIso = () => new Date().toISOString();
+
+const holdHasEnded = (booking: Booking) =>
+  booking.holdExpiresAt !== null && new Date(booking.holdExpiresAt) <= new Date();
 
 // Frees seats whose hold ran out, and closes the bookings they belonged to.
 const releaseExpiredHolds = async (tripId: string, seatLabels: string[]) => {
@@ -40,10 +59,27 @@ const releaseExpiredHolds = async (tripId: string, seatLabels: string[]) => {
   await seatClaimsCollection.deleteMany({ _id: { $in: expired.map((claim) => claim._id!) } });
   await bookingsCollection.updateMany(
     { _id: { $in: expired.map((claim) => claim.bookingId) }, status: "Awaiting Payment" },
-    { $set: { status: "Closed", updatedAt: new Date().toISOString() } }
+    { $set: { status: "Closed", updatedAt: nowIso() } }
   );
 };
 
+// Gives back a booking's seats and closes it. Never touches a confirmed booking.
+const closeBooking = async (bookingId: ObjectId) => {
+  await seatClaimsCollection.deleteMany({ bookingId, expiresAt: { $ne: null } });
+  return bookingsCollection.findOneAndUpdate(
+    { _id: bookingId, status: { $in: ["Initiated", "Awaiting Payment"] } },
+    { $set: { status: "Closed", holdExpiresAt: null, updatedAt: nowIso() } },
+    { returnDocument: "after" }
+  );
+};
+
+// The passenger's own booking, or null. Ids that are not valid ObjectIds are simply not found.
+const findOwnBooking = (passengerId: string, bookingId: string) => {
+  if (!ObjectId.isValid(bookingId)) return null;
+  return bookingsCollection.findOne({ _id: new ObjectId(bookingId), customerId: passengerId });
+};
+
+// Book: saves the booking as Initiated. No seat is held until the passenger clicks Pay.
 const createBooking = async (passengerId: string, input: NewBooking): Promise<CreateResult> => {
   const bus = await findTripBus(input.busId, input.routeIndex);
   if (!bus) return { error: "tripNotFound" };
@@ -59,12 +95,15 @@ const createBooking = async (passengerId: string, input: NewBooking): Promise<Cr
     input.seats.every((label) => busSeats.has(label));
   if (!hasValidSeats) return { error: "invalidSeats" };
 
+  // Courtesy check only: the seat is really claimed when the passenger clicks Pay.
   const tripId = makeTripId(input.busId, input.routeIndex, input.date);
-  await ensureSeatClaimIndex();
-  await releaseExpiredHolds(tripId, input.seats);
+  const alreadyTaken = await seatClaimsCollection.countDocuments({
+    ...activeClaimFilter(tripId),
+    seatLabel: { $in: input.seats },
+  });
+  if (alreadyTaken > 0) return { error: "seatTaken" };
 
-  const now = new Date();
-  const holdExpiresAt = new Date(now.getTime() + HOLD_MINUTES * 60 * 1000);
+  const now = nowIso();
   const fareTotalPaisa = route.farePaisa * input.seats.length;
 
   const booking: Booking = {
@@ -86,54 +125,142 @@ const createBooking = async (passengerId: string, input: NewBooking): Promise<Cr
       seatTypeKey: bus.seatType === "AC" ? "ac" : "non-ac",
       farePaisa: route.farePaisa,
     })),
-    status: "Awaiting Payment",
+    status: "Initiated",
     fareTotalPaisa,
     creditAppliedPaisa: 0,
     totalChargedPaisa: fareTotalPaisa,
     paymentId: null,
     idempotencyKey: randomUUID(),
-    holdExpiresAt: holdExpiresAt.toISOString(),
+    holdExpiresAt: null,
     confirmedAt: null,
     commission: null,
-    createdAt: now.toISOString(),
-    updatedAt: now.toISOString(),
+    createdAt: now,
+    updatedAt: now,
   };
   const { insertedId } = await bookingsCollection.insertOne(booking);
   booking._id = insertedId;
 
+  return { booking: toBookingResponse(booking) };
+};
+
+// Pay: holds the booking's seats for HOLD_MINUTES and moves it to Awaiting Payment.
+// Clicking Pay again while the hold is still running keeps the same hold.
+const holdBooking = async (passengerId: string, bookingId: string): Promise<HoldResult> => {
+  const booking = await findOwnBooking(passengerId, bookingId);
+  if (!booking) return { error: "notFound" };
+
+  if (booking.status === "Awaiting Payment" && !holdHasEnded(booking)) {
+    return { booking: toBookingResponse(booking) };
+  }
+  if (booking.status !== "Initiated") return { error: "notPayable" };
+  if (hasDeparted(booking.trip.date, booking.trip.departureTime)) return { error: "departed" };
+
+  const holdExpiresAt = new Date(Date.now() + HOLD_MINUTES * 60 * 1000);
+
+  // Only one Pay click can move the booking out of Initiated.
+  const held = await bookingsCollection.findOneAndUpdate(
+    { _id: booking._id, status: "Initiated" },
+    { $set: { status: "Awaiting Payment", holdExpiresAt: holdExpiresAt.toISOString(), updatedAt: nowIso() } },
+    { returnDocument: "after" }
+  );
+  if (!held) return { error: "notPayable" };
+
+  const seatLabels = booking.seats.map((seat) => seat.label);
+  await ensureSeatClaimIndex();
+  await releaseExpiredHolds(booking.tripId, seatLabels);
+
   try {
     await seatClaimsCollection.insertMany(
-      input.seats.map((seatLabel) => ({
-        tripId,
+      seatLabels.map((seatLabel) => ({
+        tripId: booking.tripId,
         seatLabel,
-        bookingId: insertedId,
+        bookingId: booking._id,
         expiresAt: holdExpiresAt,
-        createdAt: now,
+        createdAt: new Date(),
       }))
     );
   } catch (error) {
-    // Someone else holds one of these seats: undo this booking completely.
-    await seatClaimsCollection.deleteMany({ bookingId: insertedId });
-    await bookingsCollection.updateOne({ _id: insertedId }, { $set: { status: "Closed" } });
-
+    // Someone else holds or bought one of these seats: give back any we got and close the booking.
+    await closeBooking(booking._id);
     if (error instanceof MongoServerError && error.code === DUPLICATE_KEY_ERROR) {
       return { error: "seatTaken" };
     }
     throw error;
   }
 
-  return { booking: toBookingResponse(booking) };
+  return { booking: toBookingResponse(held) };
 };
 
-// A passenger can read their own bookings only.
-const getPassengerBooking = async (passengerId: string, bookingId: string) => {
+// The booking with this id, whoever owns it. Used when SSLCommerz reports back.
+const findBookingById = (bookingId: string) => {
   if (!ObjectId.isValid(bookingId)) return null;
+  return bookingsCollection.findOne({ _id: new ObjectId(bookingId) });
+};
 
-  const booking = await bookingsCollection.findOne({
-    _id: new ObjectId(bookingId),
-    customerId: passengerId,
-  });
-  return booking ? toBookingResponse(booking) : null;
+// The passenger's booking that is held and waiting to be paid, or null.
+const findBookingToPay = async (passengerId: string, bookingId: string) => {
+  const booking = await findOwnBooking(passengerId, bookingId);
+  return booking?.status === "Awaiting Payment" && !holdHasEnded(booking) ? booking : null;
+};
+
+// Payment success: keeps the seats for good and confirms the booking, if the hold is still running.
+// Sandbox only: nothing here checks the payment with SSLCommerz yet (decision 0020).
+const confirmBooking = async (bookingId: string): Promise<ConfirmResult> => {
+  const booking = await findBookingById(bookingId);
+  if (!booking) return { error: "notFound" };
+
+  if (booking.status === "Confirmed") return { booking: toBookingResponse(booking) };
+  if (booking.status !== "Awaiting Payment") return { error: "notPayable" };
+
+  // Make the seat claims permanent first, but only claims whose hold has not run out.
+  const { modifiedCount } = await seatClaimsCollection.updateMany(
+    { bookingId: booking._id, expiresAt: { $gt: new Date() } },
+    { $set: { expiresAt: null } }
+  );
+
+  if (modifiedCount !== booking.seats.length) {
+    // The hold ended before payment came back. Undo what we just kept and close the booking.
+    await seatClaimsCollection.deleteMany({ bookingId: booking._id });
+    await bookingsCollection.updateOne(
+      { _id: booking._id, status: "Awaiting Payment" },
+      { $set: { status: "Closed", holdExpiresAt: null, updatedAt: nowIso() } }
+    );
+    return { error: "holdEnded" };
+  }
+
+  const now = nowIso();
+  const confirmed = await bookingsCollection.findOneAndUpdate(
+    { _id: booking._id, status: "Awaiting Payment" },
+    { $set: { status: "Confirmed", confirmedAt: now, holdExpiresAt: null, updatedAt: now } },
+    { returnDocument: "after" }
+  );
+  if (!confirmed) return { error: "notPayable" };
+
+  return { booking: toBookingResponse(confirmed) };
+};
+
+// Payment failure: gives the seats back right away and closes the booking (decision 0020).
+const releaseBooking = async (bookingId: string): Promise<ReleaseResult> => {
+  const booking = await findBookingById(bookingId);
+  if (!booking) return { error: "notFound" };
+
+  if (booking.status === "Confirmed") return { error: "alreadyConfirmed" };
+  if (booking.status === "Closed") return { booking: toBookingResponse(booking) };
+
+  const closed = await closeBooking(booking._id);
+  return { booking: toBookingResponse(closed ?? booking) };
+};
+
+// A passenger can read their own bookings only. A hold that ran out is closed on the way.
+const getPassengerBooking = async (passengerId: string, bookingId: string) => {
+  const booking = await findOwnBooking(passengerId, bookingId);
+  if (!booking) return null;
+
+  if (booking.status === "Awaiting Payment" && holdHasEnded(booking)) {
+    const closed = await closeBooking(booking._id);
+    return toBookingResponse(closed ?? booking);
+  }
+  return toBookingResponse(booking);
 };
 
 const getAllBookings = async () => bookingsCollection.find().toArray();
@@ -141,5 +268,9 @@ const getAllBookings = async () => bookingsCollection.find().toArray();
 export const bookingsService = {
   getAllBookings,
   createBooking,
+  holdBooking,
+  findBookingToPay,
+  confirmBooking,
+  releaseBooking,
   getPassengerBooking,
 };

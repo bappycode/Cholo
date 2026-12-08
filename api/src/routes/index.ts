@@ -12,7 +12,7 @@ router.use('/bookings', bookingsRouter);
 router.use('/availability', availabilityRouter);
 router.use('/buses', busRouter);
 router.use('/operator-buses', operatorBusesRouter);
-router.use('/payments/ipn', paymentRouter);
+router.use('/payments', paymentRouter);
 router.use('/trips', tripsRouter);
 router.use('/users', usersRouter);
 

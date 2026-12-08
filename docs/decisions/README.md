@@ -21,5 +21,6 @@ Canonical record of approved decisions for Cholo.
 - `0017-operator-documents-removed-and-api-answers.md` — Operators submit no documents; booking status readable by its customer; guests view seat availability; first fare set directly; Stage 6 additions approved.
 - `0018-operator-registration-request-and-approval-wait.md` — Super Admin sees each registration as a request; the operator cannot operate until approved.
 - `0019-seat-hold-while-paying-sign-in-and-sandbox-payments.md` — Short seat hold while paying; unpaid bookings close; email+password and Google sign-in; payments built in sandbox until a business is registered.
+- `0020-hold-starts-at-pay-and-failed-payment-releases-seats.md` — Book creates an unheld booking; Pay starts a 5-minute hold; payment success confirms, failure releases seats right away; success and failure return through the API (sandbox only, no payment validation yet).
 
 Add new records here only after a decision is explicitly approved. Keep `AGENTS.md` and `README.md` synchronized with this log.

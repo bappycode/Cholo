@@ -2,7 +2,8 @@ import { type Request, type Response, type NextFunction } from 'express';
 import { getSessionUser } from './getSession.ts';
 
 // Lets a request through only when the signed-in user's role is allowed.
-// The user's id is saved on res.locals under `localsKey` for the controller.
+// The user's id is saved on res.locals under `localsKey` for the controller,
+// and the whole signed-in user under `res.locals.user`.
 const requireRole =
   (isAllowed: (role?: string) => boolean, localsKey: string, deniedMessage: string) =>
   async (req: Request, res: Response, next: NextFunction) => {
@@ -18,6 +19,7 @@ const requireRole =
     }
 
     res.locals[localsKey] = user.id;
+    res.locals.user = user;
     next();
   };
 

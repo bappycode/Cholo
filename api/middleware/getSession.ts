@@ -5,6 +5,8 @@ const WEB_URL = process.env.WEB_URL ?? 'http://localhost:3000';
 export interface SessionUser {
   id: string;
   role?: string;
+  name?: string;
+  email?: string;
 }
 
 // Sign-in lives in the web app (Better Auth), so ask it who this cookie belongs to.

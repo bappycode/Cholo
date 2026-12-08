@@ -35,7 +35,7 @@ No application code, database schema, API implementation, dependency installatio
 | Authentication | Better Auth (`0012`) |
 | Email delivery | Resend (`0012`) |
 
-Canonical records: `0001` through `0019` in `docs/decisions/`. Stage 1 questions are closed in `docs/01-discovery/OPEN_QUESTIONS.md`; unresolved implementation constraints remain below.
+Canonical records: `0001` through `0020` in `docs/decisions/`. Stage 1 questions are closed in `docs/01-discovery/OPEN_QUESTIONS.md`; unresolved implementation constraints remain below.
 
 ## Unresolved constraints — do not resolve silently
 
@@ -44,7 +44,7 @@ Canonical records: `0001` through `0019` in `docs/decisions/`. Stage 1 questions
 - **Cancellation and account credit:** No customer cancellations or refunds (`0004`); operator-cancellation credit is automatic, usable with any operator, never expires, funded by Cholo, and commission is retained (`0005`, `0009`). Its accounting/tax treatment remains unresolved. Do not design or implement it without approval.
 - **Moderation and fleet locking:** Admin may hide/remove listings only when no active bookings exist; layout and fare lock after sale (`0006`, `0010`). Audit expectations and approved-fare-change scope remain undefined.
 - **Search and fare details:** Search is by route and date, intermediate stops are hidden, and fares are fixed per route/seat type with operator-requested, admin-approved changes (`0007`, `0010`). No other search or fare rule may be inferred.
-- **Seat hold and sign-in:** Selecting seats holds nothing; seats are held for a short window (proposed 5 minutes) while the customer pays, and an unpaid booking is then closed (`0019`, refines `0004`). Sign-in is email and password plus Google; verified email is needed to book, pay or register as an operator (`0019`). Payments are built against the SSLCommerz sandbox only until a business is registered (`0019`, RQ-30).
+- **Seat hold and sign-in:** Selecting seats holds nothing; seats are held for 5 minutes from the moment the customer clicks Pay, and a failed or unpaid booking is closed and its seats released (`0019`, `0020`, refines `0004`). Until IPN validation exists, `/payment/success` confirms without checking the payment: sandbox only (`0020`). Sign-in is email and password plus Google; verified email is needed to book, pay or register as an operator (`0019`). Payments are built against the SSLCommerz sandbox only until a business is registered (`0019`, RQ-30).
 - **Operator verification:** Operators submit no documents (`0017`); Super Admin sees each registration as a request, and the operator cannot operate until approved (`0006`, `0018`). What operators submit and what Super Admin reviews are not defined.
 - **Identity and locale details:** Email verification, phone/email identifiers, English-only experiences, Asia/Dhaka 12-hour display, in-app/email channels, and three notification events are confirmed (`0008`, `0011`). Channel-per-event mapping is unspecified; do not infer it.
 - **Additional technologies:** Beyond the confirmed stack, only Better Auth (authentication), Resend (email delivery) (`0012`) and Next.js (web client) (`0014`) are chosen. Their compatibility with Express.js, MongoDB and Vercel is evaluated in Stage 5, and they define no sign-in, recovery, or notification behavior. Do not introduce other frameworks, libraries, services, or tooling without approval.

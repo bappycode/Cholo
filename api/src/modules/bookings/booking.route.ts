@@ -7,5 +7,6 @@ const bookingsRouter = Router();
 bookingsRouter.get('/', bookingsController.getAllBookings);
 bookingsRouter.post('/', verifyPassenger, bookingsController.createBooking);
 bookingsRouter.get('/:id', verifyPassenger, bookingsController.getMyBooking);
+bookingsRouter.post('/:id/hold', verifyPassenger, bookingsController.holdBooking);
 
 export default bookingsRouter;

@@ -7,6 +7,8 @@ app.get('/', (req: Request, res: Response) => {
   res.send('Cholo API is running');
 });
 app.use(express.json());
+// SSLCommerz posts the payment result back as a form, not JSON.
+app.use(express.urlencoded({ extended: false }));
 app.use('/api/v1',router);
 
 export default app;
