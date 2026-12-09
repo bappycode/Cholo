@@ -1,0 +1,168 @@
+# What to Learn — Cholo Payments
+
+A reading list for the SSLCommerz payment code. Each topic says **what it is**, **where it is in Cholo**, and **what to look up**. Read them in order; each one builds on the one before.
+
+Files you will keep opening:
+
+| File | What it does |
+| --- | --- |
+| `api/src/modules/payment/payment.routes.ts` | The four payment URLs: `/init`, `/success`, `/failed`, `/ipn` |
+| `api/src/modules/payment/payment.controller.ts` | What each URL does with the request |
+| `api/src/modules/payment/payment.service.ts` | Talking to SSLCommerz: start a payment, validate a payment |
+| `api/src/modules/payment/payment.model.ts` | The shape of a record in the `payments` collection |
+| `api/src/modules/bookings/booking.service.ts` | `confirmBooking`: turns a paid booking into Confirmed |
+| `web/components/bookings/pay-button.tsx` | The Pay button in the web app |
+
+---
+
+## 1. How an online payment moves (the big picture)
+
+**What it is.** Your app never sees the customer's card or bKash PIN. It sends the customer to SSLCommerz, and SSLCommerz sends them back.
+
+```
+Customer clicks Pay
+  → web app  → POST /payments/init        (our API asks SSLCommerz for a payment page)
+  → browser goes to the SSLCommerz page    (customer pays there)
+  → SSLCommerz sends the browser back to:
+        POST /payments/success   paid
+        POST /payments/failed    failed or cancelled
+  → and, separately, SSLCommerz's server calls:
+        POST /payments/ipn       (see topic 4)
+```
+
+**In Cholo.** `createPaymentSession` in `payment.service.ts` sends SSLCommerz the amount, `tran_id` (our booking id) and the four URLs. SSLCommerz answers with `GatewayPageURL`, and the Pay button sends the browser there.
+
+**Look up.** "SSLCommerz integration process", "payment gateway redirect flow".
+
+## 2. Why the success page is not proof of payment
+
+**What it is.** `/payments/success` is a public URL. Anyone can send it a POST, from a browser or from a terminal:
+
+```
+curl -X POST http://localhost:5000/api/v1/payments/success -d "tran_id=<booking id>&val_id=fake&status=VALID"
+```
+
+If the API believed the `status=VALID` in that form, anyone could get seats for free. Before decision 0021 it did believe it.
+
+**In Cholo.** The API never trusts the form. It takes only `tran_id` and `val_id` from it and asks SSLCommerz itself (topic 3).
+
+**Look up.** "never trust client input", "payment callback forgery".
+
+## 3. Order Validation API (`sslcz.validate`)
+
+**What it is.** After a payment, SSLCommerz gives it an id called `val_id`. Your server sends that `val_id` (with your store id and password) to SSLCommerz and gets the real details back. Because your server makes this call itself, nobody can fake the answer.
+
+**In Cholo.** `isPaymentValid` in `payment.service.ts`, written like the SSLCommerz docs example:
+
+```ts
+const data = { val_id };
+const sslcz = new SSLCommerzPayment(store_id, store_passwd, is_live);
+sslcz.validate(data).then(data => { /* check data */ });
+```
+
+The four checks on the answer:
+
+| Check | Why |
+| --- | --- |
+| `status` is `VALID` or `VALIDATED` | SSLCommerz says the money was paid. `VALIDATED` means "already checked once before", which happens because the IPN and the browser both ask. Anything else (`INVALID_TRANSACTION`, ...) is rejected. |
+| `tran_id` equals our booking id | A real payment for a *different*, cheaper booking cannot be reused for this one. |
+| `currency_amount × 100` equals `totalChargedPaisa` | The full price was paid. SSLCommerz uses taka (`1400.00`); Cholo stores paisa (`140000`) so money is always a whole number. |
+| `currency_type` is `BDT` | The amount is in taka. |
+
+Every answer is saved in the `payments` collection (`insertOne`), accepted or not, so you can always look back at what SSLCommerz said.
+
+**Look up.** SSLCommerz docs, "Order Validation API" (https://developer.sslcommerz.com/doc/v4/#order-validation-api). Read the list of response fields.
+
+## 4. IPN (Instant Payment Notification)
+
+**What it is.** A second message about the same payment, sent by **SSLCommerz's server directly to your server**. No browser is involved. It exists because the browser return can be lost: the customer closes the tab, loses internet, or their phone dies right after paying. Without the IPN they would have paid with no booking.
+
+**In Cholo.** `POST /payments/ipn` → `paymentIpn` in `payment.controller.ts`. It does exactly what `/success` does (the shared `confirmPaidBooking`), but answers with JSON instead of a redirect, because there is no browser to redirect. `ipn_url` is sent to SSLCommerz in `createPaymentSession`.
+
+Things to understand:
+
+- **It must be a public URL.** SSLCommerz's server is on the internet; it cannot reach `localhost:5000` on your laptop. On your machine the IPN never arrives; it starts working once the API is deployed. You can also set the IPN URL in the SSLCommerz merchant panel.
+- **Testing it locally:** you can pretend to be SSLCommerz by sending the POST yourself (like the `curl` in topic 2), or use a "tunnel" tool that gives your laptop a temporary public URL. Choosing a tunnel tool is a new tool and needs approval.
+- **Status codes:** answer `200` when you handled it, `500` when your server broke so SSLCommerz may try again. Whether and how often SSLCommerz retries is not documented (`Unverified`).
+- Failed and cancelled payments also send an IPN (`status` is not `VALID`); Cholo just acknowledges those.
+
+**Look up.** "webhook", "server-to-server callback", "SSLCommerz IPN".
+
+## 5. Race conditions and idempotency (the hardest topic)
+
+**What it is.** The IPN and the browser return often arrive **at the same moment**, so the same booking is confirmed twice, in parallel.
+
+- **Idempotent** means doing it twice has the same effect as doing it once.
+- A **race condition** is a bug that only happens when two things run at the same time.
+
+**The bug Cholo had.** The old `confirmBooking`: (1) mark the seats sold, (2) count how many it changed, (3) if the count was wrong, assume the hold ran out and **delete the seats**. With two calls at once, the second one counts 0 (the first already changed them), thinks the hold ran out, and deletes the seats of a booking that was just paid for.
+
+**The fix** (in `booking.service.ts`). One atomic update decides who wins:
+
+```ts
+bookingsCollection.findOneAndUpdate(
+  { _id, status: "Awaiting Payment", holdExpiresAt: { $gt: now } },  // only if still waiting and hold not over
+  { $set: { status: "Confirmed", ... } }
+)
+```
+
+MongoDB runs one `findOneAndUpdate` on a document completely before the next, so only one call can change `Awaiting Payment` to `Confirmed`. The loser reads the booking again, sees `Confirmed`, and stops. Only the winner touches the seats.
+
+This was tested by sending the IPN and the browser return at the same time: one booking, confirmed once, seat kept.
+
+**Look up.** "race condition", "idempotent API", "MongoDB findOneAndUpdate atomic", "optimistic concurrency" (later: "MongoDB transactions").
+
+## 6. JavaScript you will meet in this code
+
+| Thing | Where | Look up |
+| --- | --- | --- |
+| `Promise`, `.then()` vs `async`/`await` | `isPaymentValid` uses `.then` (like the docs); the rest uses `await`. They do the same thing. | "JavaScript promises", "async await" |
+| `.catch()` and `try/catch` | `/success` turns any error into the fail page; `/ipn` turns it into a `500`. | "error handling with async await" |
+| `encodeURIComponent` | `val_id` goes into a URL. Encoding stops a fake `val_id` like `x&store_id=...` from changing the URL. | "URL encoding", "parameter injection" |
+| `?.` and `??` | `req.body?.tran_id ?? ''`: no crash if the body is missing. | "optional chaining", "nullish coalescing" |
+| A union type like `'confirmed' \| 'expired' \| 'notConfirmed'` | The result of `confirmPaidBooking` | "TypeScript union types" |
+
+## 7. Express things in this code
+
+| Thing | Where | Look up |
+| --- | --- | --- |
+| `express.urlencoded()` | `app.ts`. SSLCommerz posts a **form**, not JSON; without this, `req.body` is empty. | "express urlencoded vs json" |
+| `res.redirect(303, url)` | `/success`, `/failed` send the browser to the web app. 303 = "now go there with GET". | "HTTP 303 See Other" |
+| Middleware (`verifyPassenger`) | `/init` needs a signed-in passenger; `/success`, `/failed`, `/ipn` cannot have one (SSLCommerz calls them). | "Express middleware" |
+
+## 8. Environment variables (`.env`)
+
+**What it is.** Secrets (store id, password) live in `api/.env`, never in code or git. `dotenv` reads `NAME=value` lines into `process.env.NAME`.
+
+**The mistake that broke Pay.** `.env` had `const store_id = ...`. That is JavaScript, not `.env` format, so `process.env.SSLCOMMERZ_STORE_ID` was `undefined`. The correct lines:
+
+```
+SSLCOMMERZ_STORE_ID=...
+SSLCOMMERZ_STORE_PASSWORD=...
+SSLCOMMERZ_IS_LIVE=false
+```
+
+Restart the API after changing `.env`; `tsx watch` does not reload it.
+
+**Look up.** "dotenv", "12-factor app config".
+
+---
+
+## Before real money (not done yet)
+
+These are open on purpose. Each needs a decision from you before going live:
+
+1. **`risk_level` 1.** SSLCommerz can mark a paid payment as risky and advises holding it. Cholo confirms it anyway (sandbox only, decision 0021). Decide what should happen.
+2. **`/payments/failed` trusts the form.** Anyone who knows a held booking's id can release its seats. Fix idea: ask SSLCommerz (Transaction Query by `tran_id`) before releasing.
+3. **Public URL for the IPN.** Needs the API deployed (Express on Vercel is still an open question).
+4. **Paid after the hold ended.** The customer paid but the booking is closed and the money is not returned automatically (RQ-01, `SEC8-P-12`).
+5. **Amount mismatch alerts.** Recorded in `payments` (`valid: false`), but nobody is told.
+6. **One tiny gap.** Between "booking Confirmed" and "seats marked sold" there are a few milliseconds. A MongoDB **transaction** would close it fully. Learn transactions before adding one.
+7. **Live keys and a registered business** (RQ-30): sandbox only until then.
+
+## Try it yourself
+
+1. Sign in, book a seat, click Pay, choose **Mobile Banking → bKash → Success** in the sandbox. You land on "Booking confirmed".
+2. Open the `payments` collection in MongoDB Atlas and find the record: look at `status`, `valid` and `sslcommerzResponse`.
+3. Send the forged `curl` from topic 2 with a held booking's id. You land on the fail page, and the `payments` record says `INVALID_TRANSACTION`.
+4. Send the same thing to `/payments/ipn`. The answer is `{"received":true,"result":"notConfirmed"}`.

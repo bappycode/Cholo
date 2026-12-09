@@ -203,8 +203,9 @@ const findBookingToPay = async (passengerId: string, bookingId: string) => {
   return booking?.status === "Awaiting Payment" && !holdHasEnded(booking) ? booking : null;
 };
 
-// Payment success: keeps the seats for good and confirms the booking, if the hold is still running.
-// Sandbox only: nothing here checks the payment with SSLCommerz yet (decision 0020).
+// Payment success: confirms the booking and keeps its seats for good, if the hold is still running.
+// Call this only after SSLCommerz has validated the payment (decision 0021).
+// The IPN and the customer's browser can both arrive at the same moment, so this is safe to run twice.
 const confirmBooking = async (bookingId: string): Promise<ConfirmResult> => {
   const booking = await findBookingById(bookingId);
   if (!booking) return { error: "notFound" };
@@ -212,29 +213,30 @@ const confirmBooking = async (bookingId: string): Promise<ConfirmResult> => {
   if (booking.status === "Confirmed") return { booking: toBookingResponse(booking) };
   if (booking.status !== "Awaiting Payment") return { error: "notPayable" };
 
-  // Make the seat claims permanent first, but only claims whose hold has not run out.
-  const { modifiedCount } = await seatClaimsCollection.updateMany(
-    { bookingId: booking._id, expiresAt: { $gt: new Date() } },
-    { $set: { expiresAt: null } }
-  );
-
-  if (modifiedCount !== booking.seats.length) {
-    // The hold ended before payment came back. Undo what we just kept and close the booking.
-    await seatClaimsCollection.deleteMany({ bookingId: booking._id });
-    await bookingsCollection.updateOne(
-      { _id: booking._id, status: "Awaiting Payment" },
-      { $set: { status: "Closed", holdExpiresAt: null, updatedAt: nowIso() } }
-    );
-    return { error: "holdEnded" };
-  }
-
+  // 1. Confirm the booking, but only while its hold is still running.
+  //    This is one atomic update, so when two calls race, only one of them wins.
   const now = nowIso();
   const confirmed = await bookingsCollection.findOneAndUpdate(
-    { _id: booking._id, status: "Awaiting Payment" },
+    { _id: booking._id, status: "Awaiting Payment", holdExpiresAt: { $gt: now } },
     { $set: { status: "Confirmed", confirmedAt: now, holdExpiresAt: null, updatedAt: now } },
     { returnDocument: "after" }
   );
-  if (!confirmed) return { error: "notPayable" };
+
+  if (!confirmed) {
+    // Lost the race: the other call already confirmed it. Nothing more to do.
+    const latest = await findBookingById(bookingId);
+    if (latest?.status === "Confirmed") return { booking: toBookingResponse(latest) };
+
+    // The hold ran out before the payment came back: give the seats back and close the booking.
+    if (latest?.status === "Awaiting Payment") {
+      await closeBooking(booking._id);
+      return { error: "holdEnded" };
+    }
+    return { error: "notPayable" };
+  }
+
+  // 2. The booking is ours: keep its seats for good (a held claim has an expiry, a sold one has none).
+  await seatClaimsCollection.updateMany({ bookingId: booking._id }, { $set: { expiresAt: null } });
 
   return { booking: toBookingResponse(confirmed) };
 };
@@ -269,6 +271,7 @@ export const bookingsService = {
   getAllBookings,
   createBooking,
   holdBooking,
+  findBookingById,
   findBookingToPay,
   confirmBooking,
   releaseBooking,
