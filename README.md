@@ -25,7 +25,7 @@ Stages 0–7 (initialization, discovery, requirements, roles and permissions, UI
 | Authentication | Better Auth (`0012`) |
 | Email delivery | Resend (`0012`) |
 
-Canonical records: `0001` through `0022` in `docs/decisions/`. Stage 1 questions are closed in `docs/01-discovery/OPEN_QUESTIONS.md`.
+Canonical records: `0001` through `0023` in `docs/decisions/`. Stage 1 questions are closed in `docs/01-discovery/OPEN_QUESTIONS.md`.
 
 ## Development status
 

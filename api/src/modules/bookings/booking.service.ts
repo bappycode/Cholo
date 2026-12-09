@@ -3,6 +3,7 @@ import { MongoServerError, ObjectId } from "mongodb";
 import { buildSeatRows } from "../operator-buses/bus-template.ts";
 import { hasDeparted } from "../trips/trip-date.ts";
 import { findTripBus, makeTripId } from "../trips/trip.service.ts";
+import { client } from "../../config/db.ts";
 import { bookingsCollection, type Booking } from "./booking.model.ts";
 import { activeClaimFilter, ensureSeatClaimIndex, seatClaimsCollection } from "./seat-claim.model.ts";
 
@@ -213,14 +214,31 @@ const confirmBooking = async (bookingId: string): Promise<ConfirmResult> => {
   if (booking.status === "Confirmed") return { booking: toBookingResponse(booking) };
   if (booking.status !== "Awaiting Payment") return { error: "notPayable" };
 
-  // 1. Confirm the booking, but only while its hold is still running.
-  //    This is one atomic update, so when two calls race, only one of them wins.
+  // A transaction: both steps below are saved together, or neither is (SEC8-P-08).
   const now = nowIso();
-  const confirmed = await bookingsCollection.findOneAndUpdate(
-    { _id: booking._id, status: "Awaiting Payment", holdExpiresAt: { $gt: now } },
-    { $set: { status: "Confirmed", confirmedAt: now, holdExpiresAt: null, updatedAt: now } },
-    { returnDocument: "after" }
-  );
+  let confirmed = null as Booking | null;
+  const session = client.startSession();
+  try {
+    await session.withTransaction(async () => {
+      // 1. Confirm the booking, but only while its hold is still running.
+      //    When two calls race, only one of them can change "Awaiting Payment" to "Confirmed".
+      confirmed = await bookingsCollection.findOneAndUpdate(
+        { _id: booking._id, status: "Awaiting Payment", holdExpiresAt: { $gt: now } },
+        { $set: { status: "Confirmed", confirmedAt: now, holdExpiresAt: null, updatedAt: now } },
+        { returnDocument: "after", session }
+      );
+      if (!confirmed) return; // lost the race or the hold ended: change nothing
+
+      // 2. Keep its seats for good (a held seat has an expiry, a sold one has none).
+      await seatClaimsCollection.updateMany(
+        { bookingId: booking._id },
+        { $set: { expiresAt: null } },
+        { session }
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
 
   if (!confirmed) {
     // Lost the race: the other call already confirmed it. Nothing more to do.
@@ -234,9 +252,6 @@ const confirmBooking = async (bookingId: string): Promise<ConfirmResult> => {
     }
     return { error: "notPayable" };
   }
-
-  // 2. The booking is ours: keep its seats for good (a held claim has an expiry, a sold one has none).
-  await seatClaimsCollection.updateMany({ bookingId: booking._id }, { $set: { expiresAt: null } });
 
   return { booking: toBookingResponse(confirmed) };
 };

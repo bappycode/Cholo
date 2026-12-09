@@ -18,7 +18,7 @@
 ## Constraints attached
 
 - **IPN:** built in `0022`.
-- `risk_level` 1 handling must be decided before live payments (S7-OQ-12, S8-OQ-03).
-- `POST /payments/failed` still releases seats without asking SSLCommerz, so anyone who knows a held booking's id can release its hold.
-- Amount mismatch is recorded (`valid: false`) but no Super Admin flag exists yet (`SEC8-P-10`).
-- Success after the hold ended still follows `0020` row 4; `SEC8-P-12` and RQ-01 remain open.
+- `risk_level` 1: confirmed, not only in sandbox (`0023`).
+- `POST /payments/failed` now asks SSLCommerz first (`0023`).
+- Amount mismatch: recorded and logged, nobody notified (`0023`).
+- Success after the hold ended: refunded automatically (`0023`).

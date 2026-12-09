@@ -27,6 +27,14 @@ export interface TripSnapshot {
   departureTime: string;    // "HH:mm", Bangladesh time
 }
 
+// Money given back to a customer who paid after their seat hold ended (decision 0023).
+export interface BookingRefund {
+  status: "starting" | "requested" | "failed"; // failed = SSLCommerz refused: refund it by hand
+  amountPaisa: number;
+  refundRefId: string | null; // SSLCommerz's id for the refund, to follow it up
+  sslcommerzResponse: unknown;
+  requestedAt: string;        // ISO 8601 UTC
+}
 export interface Booking {
   _id?: ObjectId;
   customerId: string;
@@ -43,6 +51,7 @@ export interface Booking {
   holdExpiresAt: string | null;
   confirmedAt: string | null;
   commission: CommissionSnapshot | null;
+  refund?: BookingRefund | null; // set only when a late payment is given back
   createdAt: string;
   updatedAt: string;
 }

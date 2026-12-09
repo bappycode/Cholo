@@ -8,7 +8,7 @@ Files you will keep opening:
 | --- | --- |
 | `api/src/modules/payment/payment.routes.ts` | The four payment URLs: `/init`, `/success`, `/failed`, `/ipn` |
 | `api/src/modules/payment/payment.controller.ts` | What each URL does with the request |
-| `api/src/modules/payment/payment.service.ts` | Talking to SSLCommerz: start a payment, validate a payment |
+| `api/src/modules/payment/payment.service.ts` | Talking to SSLCommerz: start, validate, refund, check a failure |
 | `api/src/modules/payment/payment.model.ts` | The shape of a record in the `payments` collection |
 | `api/src/modules/bookings/booking.service.ts` | `confirmBooking`: turns a paid booking into Confirmed |
 | `web/components/bookings/pay-button.tsx` | The Pay button in the web app |
@@ -52,7 +52,7 @@ If the API believed the `status=VALID` in that form, anyone could get seats for 
 
 **What it is.** After a payment, SSLCommerz gives it an id called `val_id`. Your server sends that `val_id` (with your store id and password) to SSLCommerz and gets the real details back. Because your server makes this call itself, nobody can fake the answer.
 
-**In Cholo.** `isPaymentValid` in `payment.service.ts`, written like the SSLCommerz docs example:
+**In Cholo.** `validatePayment` in `payment.service.ts`, written like the SSLCommerz docs example:
 
 ```ts
 const data = { val_id };
@@ -106,21 +106,21 @@ bookingsCollection.findOneAndUpdate(
 )
 ```
 
-MongoDB runs one `findOneAndUpdate` on a document completely before the next, so only one call can change `Awaiting Payment` to `Confirmed`. The loser reads the booking again, sees `Confirmed`, and stops. Only the winner touches the seats.
+MongoDB runs one `findOneAndUpdate` on a document completely before the next, so only one call can change `Awaiting Payment` to `Confirmed`. The loser reads the booking again, sees `Confirmed`, and stops. Only the winner touches the seats. (The real code wraps this in a transaction: topic 9.)
 
 This was tested by sending the IPN and the browser return at the same time: one booking, confirmed once, seat kept.
 
-**Look up.** "race condition", "idempotent API", "MongoDB findOneAndUpdate atomic", "optimistic concurrency" (later: "MongoDB transactions").
+**Look up.** "race condition", "idempotent API", "MongoDB findOneAndUpdate atomic", "optimistic concurrency" (then topic 9: transactions).
 
 ## 6. JavaScript you will meet in this code
 
 | Thing | Where | Look up |
 | --- | --- | --- |
-| `Promise`, `.then()` vs `async`/`await` | `isPaymentValid` uses `.then` (like the docs); the rest uses `await`. They do the same thing. | "JavaScript promises", "async await" |
+| `Promise`, `.then()` vs `async`/`await` | `validatePayment` and `hasPaymentFailed` use `.then` (like the docs); the rest uses `await`. They do the same thing. | "JavaScript promises", "async await" |
 | `.catch()` and `try/catch` | `/success` turns any error into the fail page; `/ipn` turns it into a `500`. | "error handling with async await" |
 | `encodeURIComponent` | `val_id` goes into a URL. Encoding stops a fake `val_id` like `x&store_id=...` from changing the URL. | "URL encoding", "parameter injection" |
 | `?.` and `??` | `req.body?.tran_id ?? ''`: no crash if the body is missing. | "optional chaining", "nullish coalescing" |
-| A union type like `'confirmed' \| 'expired' \| 'notConfirmed'` | The result of `confirmPaidBooking` | "TypeScript union types" |
+| A union type like `'confirmed' \| 'refunded' \| 'notConfirmed'` | The result of `confirmPaidBooking` | "TypeScript union types" |
 
 ## 7. Express things in this code
 
@@ -146,19 +146,51 @@ Restart the API after changing `.env`; `tsx watch` does not reload it.
 
 **Look up.** "dotenv", "12-factor app config".
 
+## 9. MongoDB transactions
+
+**What it is.** Several database changes that are saved **all together or not at all**. If the server crashes halfway, none of them stay.
+
+**In Cholo.** `confirmBooking` in `booking.service.ts` does two things: set the booking `Confirmed`, and mark its seats sold. Without a transaction, a crash between the two would leave a paid booking whose seats look free. So both run inside `session.withTransaction(...)`:
+
+```ts
+const session = client.startSession();
+await session.withTransaction(async () => {
+  confirmed = await bookingsCollection.findOneAndUpdate(..., { session });  // step 1
+  await seatClaimsCollection.updateMany(..., { session });                 // step 2
+});
+await session.endSession();
+```
+
+Every query inside passes `{ session }`; that is what puts it inside the transaction. MongoDB Atlas supports transactions (a local MongoDB needs a "replica set" for them).
+
+**Look up.** "MongoDB transactions Node.js driver", "withTransaction", "ACID".
+
+## 10. Refunds and Transaction Query
+
+Two more SSLCommerz APIs, both in `payment.service.ts`, both written like their docs (`new SSLCommerzPayment(...)` then `.then`).
+
+**Refund API (`sslcz.initiateRefund`)** — `refundPayment`. Used when a customer pays **after** their 5-minute hold ended (decision 0023). SSLCommerz cannot be told to stop taking money at 5 minutes, so Cholo gives it back:
+
+1. Mark the booking `refund.status = "starting"`, but only if it has no refund yet. Same trick as topic 5: one atomic update, so the IPN and the browser cannot refund twice.
+2. Call `initiateRefund` with the amount, `bank_tran_id` (from the validation answer) and our booking id as `refe_id`.
+3. Save SSLCommerz's answer. `success` = refund started (it can take days to reach the customer). Anything else = `failed`: refund it by hand in the merchant panel; the API log says which booking.
+
+The customer sees **"Ticket holding expired"** (`web/components/bookings/booking-result.tsx`, reason `refunded`).
+
+**Transaction Query (`sslcz.transactionQueryByTransactionId`)** — `hasPaymentFailed`. Used by `/payments/failed`, because anyone can post there. It asks SSLCommerz for every attempt for this `tran_id`. Seats are released right away only if SSLCommerz says each attempt is `FAILED`, `CANCELLED`, `UNATTEMPTED` or `EXPIRED`. A forged post while the customer is still paying gets `PROCESSING` back, so nothing is released.
+
+**Look up.** SSLCommerz docs "Initiate the refund" and "Transaction Query by Transaction ID".
+
 ---
 
 ## Before real money (not done yet)
 
-These are open on purpose. Each needs a decision from you before going live:
+1. **Public URL for the IPN.** Needs the API deployed. How to run Express on Vercel is still an open question, and choosing a way needs your approval.
+2. **Live keys and a registered business** (RQ-30): sandbox only until then.
+3. **Refunds that fail** are only in the API log and on the booking's `refund` field; no admin screen shows them yet.
+4. **Risky payments** (`risk_level` 1) are confirmed (your choice, decision 0023). Revisit if fraud shows up.
 
-1. **`risk_level` 1.** SSLCommerz can mark a paid payment as risky and advises holding it. Cholo confirms it anyway (sandbox only, decision 0021). Decide what should happen.
-2. **`/payments/failed` trusts the form.** Anyone who knows a held booking's id can release its seats. Fix idea: ask SSLCommerz (Transaction Query by `tran_id`) before releasing.
-3. **Public URL for the IPN.** Needs the API deployed (Express on Vercel is still an open question).
-4. **Paid after the hold ended.** The customer paid but the booking is closed and the money is not returned automatically (RQ-01, `SEC8-P-12`).
-5. **Amount mismatch alerts.** Recorded in `payments` (`valid: false`), but nobody is told.
-6. **One tiny gap.** Between "booking Confirmed" and "seats marked sold" there are a few milliseconds. A MongoDB **transaction** would close it fully. Learn transactions before adding one.
-7. **Live keys and a registered business** (RQ-30): sandbox only until then.
+Settled in decision 0023: late payments are refunded, `/payments/failed` asks SSLCommerz first, mismatches are logged, confirmation runs in a transaction.
 
 ## Try it yourself
 
@@ -166,3 +198,5 @@ These are open on purpose. Each needs a decision from you before going live:
 2. Open the `payments` collection in MongoDB Atlas and find the record: look at `status`, `valid` and `sslcommerzResponse`.
 3. Send the forged `curl` from topic 2 with a held booking's id. You land on the fail page, and the `payments` record says `INVALID_TRANSACTION`.
 4. Send the same thing to `/payments/ipn`. The answer is `{"received":true,"result":"notConfirmed"}`.
+5. Book a seat, click Pay, and in the sandbox click **Failed**. You land on "Payment failed" and the seat is free again.
+6. Send a forged `/payments/failed` for a held booking while its SSLCommerz page is still open. The seat stays held.

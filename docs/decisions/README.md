@@ -24,5 +24,6 @@ Canonical record of approved decisions for Cholo.
 - `0020-hold-starts-at-pay-and-failed-payment-releases-seats.md` — Book creates an unheld booking; Pay starts a 5-minute hold; payment success confirms, failure releases seats right away; success and failure return through the API (sandbox only, no payment validation yet).
 - `0021-payment-success-validated-with-sslcommerz.md` — Payment success confirms only after SSLCommerz Order Validation matches tran_id, amount and currency; every check stored in `payments`; risk_level 1 confirmed in sandbox only; IPN not built.
 - `0022-ipn-validation-and-safe-double-confirmation.md` — IPN route validates with SSLCommerz like the success return; VALIDATED accepted on match; IPN and browser arriving together confirm once.
+- `0023-late-payment-refund-failed-check-and-risk.md` — Late payment refunded automatically with "Ticket holding expired"; /payments/failed asks SSLCommerz first; risk_level 1 confirmed; mismatch logged only; confirm in one transaction.
 
 Add new records here only after a decision is explicitly approved. Keep `AGENTS.md` and `README.md` synchronized with this log.

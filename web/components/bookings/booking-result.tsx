@@ -7,7 +7,7 @@ import type { Booking } from "@/lib/bookings"
 import { formatBdt, formatClockTime, formatDate, formatTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
-// Why a booking closed, as the payment pages pass it on: "failed", "expired" or "notConfirmed".
+// Why a booking closed, as the payment pages pass it on: "failed", "refunded" or "notConfirmed".
 export type CloseReason = string | undefined
 
 // What the page says at the top. The booking's stored status decides; the reason only
@@ -20,8 +20,12 @@ function describe(booking: Booking, reason: CloseReason) {
     if (reason === "failed") {
       return { title: "Payment failed", text: "Your payment did not go through, so the seats were released." }
     }
-    if (reason === "expired") {
-      return { title: "Time ran out", text: "Your 5 minutes to pay ran out, so the seats were released." }
+    if (reason === "refunded") {
+      // Paid after the 5-minute hold ended: the payment is given back (decision 0023).
+      return {
+        title: "Ticket holding expired",
+        text: "Your 5 minutes to pay ran out before your payment arrived, so the seats were released. Your payment is being refunded.",
+      }
     }
     return { title: "Booking closed", text: "This booking was not paid, so the seats were released." }
   }

@@ -87,10 +87,15 @@ const paymentIpn = async (req: Request, res: Response) => {
 }
 
 // SSLCommerz sends the customer's browser here after a failed or cancelled payment.
-// The seats are released right away (decision 0020).
+// Anyone can post here, so we ask SSLCommerz first. If the payment really failed, the seats are
+// released right away (decision 0020); if not, the hold simply runs out after 5 minutes (decision 0023).
 const paymentFailed = async (req: Request, res: Response) => {
     const bookingId = String(req.body?.tran_id ?? '');
-    await bookingsService.releaseBooking(bookingId);
+
+    const failed = await paymentService.hasPaymentFailed(bookingId).catch(() => false);
+    if (failed) {
+        await bookingsService.releaseBooking(bookingId);
+    }
     res.redirect(303, clientPage('/bookings/fail', bookingId, 'failed'));
 }
 
