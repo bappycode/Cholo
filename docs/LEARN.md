@@ -181,6 +181,51 @@ The customer sees **"Ticket holding expired"** (`web/components/bookings/booking
 
 **Look up.** SSLCommerz docs "Initiate the refund" and "Transaction Query by Transaction ID".
 
+## 11. Aggregation pipelines (the dashboards)
+
+**What it is.** A list of steps ("stages"). MongoDB sends the documents through them one by one, like water through filters, and gives you what comes out the end. `find()` can only pick documents; a pipeline can also add them up, group them and join collections.
+
+**In Cholo.** `api/src/modules/dashboard/`: one file per dashboard (`passenger.service.ts`, `operator.service.ts`, `admin.service.ts`). Every stage has a comment saying what it does. The stages used, from easiest to hardest:
+
+| Stage | Does | Example in Cholo |
+| --- | --- | --- |
+| `$match` | Keep only some documents (like `find`). Put it **first** so the index is used. | `{ customerId, status: "Confirmed" }` |
+| `$project` | Choose and rename the fields to send back. | `seats: "$seats.label"` gives just `["4A","4B"]` |
+| `$sort`, `$skip`, `$limit` | Order, then paging. | 20 bookings per page |
+| `$addFields` | Add a computed field. | `departsAt: "2026-12-23 21:30"` |
+| `$group` | Many documents → one per group, with totals (`$sum`, `$first`). | sales per bus, per operator, per day |
+| `$cond` | An if/else inside a stage. | count a trip as upcoming only if it has not left |
+| `$facet` | Run several small pipelines on the same documents at once. | one page of bookings **and** the total count |
+| `$lookup` | Join another collection (like SQL JOIN). | operator name from `user`, seat count from `operatorBuses` |
+| `$dateToString` | Date → text, in a time zone. | confirmation day in `Asia/Dhaka` |
+
+Two traps you will meet:
+
+- `$lookup` needs both sides to be the same type. Cholo stores `operatorId` as text but `user._id` is an ObjectId, so the code converts first with `$toObjectId`.
+- `$group` on zero documents returns **nothing**, not zeros. That is why the code says `summary ?? { upcomingTrips: 0, ... }`.
+
+**Try it.** In MongoDB Atlas → Collections → `bookings` → **Aggregation** tab, paste one pipeline stage by stage and watch the result change after each.
+
+**Look up.** "MongoDB aggregation pipeline", "$group accumulators", "$facet", "$lookup".
+
+## 12. Indexes
+
+**What it is.** Like the index at the back of a book: instead of reading every page to find "Khulna", you jump straight to it. Without one, MongoDB reads **every** document (a `COLLSCAN`). With one, it goes straight to the right ones (an `IXSCAN`). With 22 bookings you can't tell the difference; with 2 million you can.
+
+**In Cholo.** `api/src/modules/dashboard/dashboard.indexes.ts`, created each time the API starts (`server.ts`); `createIndex` does nothing if the index is already there. The rule used:
+
+> An index's **first** fields are the ones in the query's first `$match`, in the same order.
+
+Example: the operator dashboard matches `{ operatorId, status }` and the 30-day chart adds `confirmedAt`, so the index is `{ operatorId: 1, status: 1, confirmedAt: 1 }`. The same index also serves queries on just `{ operatorId }` or `{ operatorId, status }` (a "prefix"), but **not** a query on only `{ status }`. That is why the admin dashboard has its own `{ status: 1, confirmedAt: 1 }`.
+
+`sparse: true` on `{ "refund.status": 1 }` keeps only bookings that have a refund in the index, so it stays tiny.
+
+**Check it yourself.** Add `.explain("queryPlanner")` to an aggregate and look for `IXSCAN` (good) or `COLLSCAN` (reads everything). All dashboard queries were checked this way and use their index.
+
+**Costs.** Every index makes writes a little slower and uses memory, so add one only for a query you actually run.
+
+**Look up.** "MongoDB compound index", "ESR rule (Equality, Sort, Range)", "explain IXSCAN COLLSCAN".
+
 ---
 
 ## Before real money (not done yet)

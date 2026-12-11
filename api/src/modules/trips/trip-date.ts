@@ -15,6 +15,10 @@ export const isBookableDate = (date: string) => {
   return daysAhead >= 0 && daysAhead <= MAX_DAYS_AHEAD;
 };
 
+// "YYYY-MM-DD HH:mm" right now in Bangladesh. A trip whose "date departureTime" is later
+// than this has not left yet. Plain text comparison works because both use the same format.
+export const nowDepartureText = () => nowInBangladesh().slice(0, 16).replace("T", " ");
+
 // True when the bus has already left on that date.
 export const hasDeparted = (date: string, departureTime: string) => {
   const now = nowInBangladesh();
