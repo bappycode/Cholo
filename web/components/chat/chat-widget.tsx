@@ -1,17 +1,22 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, useTransition } from "react"
 import { Bot, MessageCircle, SendHorizontal, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { useSession } from "@/lib/auth-client"
+import { sendChatMessage } from "@/lib/chat-actions"
 
 // One chat bubble. "bot" messages are Cholo's side of the chat.
 type ChatMessage = {
-  id: number
+  id: string
   from: "user" | "bot"
   text: string
+  isError?: boolean // the reply failed: shown in red
 }
+
+// Same limit as the API (POST /chats/message).
+const MAX_MESSAGE_LENGTH = 1000
 
 // How each role is named in the chat header.
 const ROLE_LABELS: Record<string, string> = {
@@ -21,12 +26,13 @@ const ROLE_LABELS: Record<string, string> = {
 }
 
 // Chat button in the bottom-right corner, for every signed-in user: passengers, operators and admins
-// (decision 0025). Design only: messages are kept on this page and nothing is sent to the API yet.
+// (decision 0025). Each message is sent to the API, which asks Gemini; the conversation is kept on this page.
 export function ChatWidget() {
   const { data: session } = useSession()
   const [isOpen, setIsOpen] = useState(false)
   const [draft, setDraft] = useState("")
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [isWaiting, startTransition] = useTransition() // true while the reply is on its way
 
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -34,7 +40,7 @@ export function ChatWidget() {
   // Keep the newest message in view.
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
-  }, [messages, isOpen])
+  }, [messages, isOpen, isWaiting])
 
   // Put the cursor in the text box when the chat opens.
   useEffect(() => {
@@ -49,12 +55,22 @@ export function ChatWidget() {
 
   function send() {
     const text = draft.trim()
-    if (!text) return
+    if (!text || isWaiting) return // one message at a time
 
-    setMessages((current) => [...current, { id: Date.now(), from: "user", text }])
+    // 1. Show the user's message right away and empty the box.
+    setMessages((current) => [...current, { id: crypto.randomUUID(), from: "user", text }])
     setDraft("")
 
-    // TODO(api): send `text` to the chat API here and add its answer as a { from: "bot" } message.
+    // 2. Post it to the API and add the reply (or the error) as a bot message.
+    startTransition(async () => {
+      const { reply, error } = await sendChatMessage(text)
+      setMessages((current) => [
+        ...current,
+        reply !== undefined
+          ? { id: crypto.randomUUID(), from: "bot", text: reply }
+          : { id: crypto.randomUUID(), from: "bot", text: error ?? "Something went wrong.", isError: true },
+      ])
+    })
   }
 
   // Enter sends; Shift+Enter makes a new line.
@@ -108,14 +124,17 @@ export function ChatWidget() {
                   </p>
                 </div>
               ) : (
-                <BotBubble key={message.id} text={message.text} />
+                <BotBubble key={message.id} text={message.text} isError={message.isError} />
               )
             )}
+
+            {/* While waiting for the reply */}
+            {isWaiting ? <BotBubble text="Typing…" isTyping /> : null}
           </div>
 
-          {/* Until the API exists, say so plainly instead of pretending to answer. */}
+          {/* The replies come from an AI model, so say so. */}
           <p className="border-t bg-muted/50 px-4 py-1.5 text-center text-xs text-muted-foreground">
-            Preview: replies are not connected yet.
+            Replies are written by AI and can be wrong.
           </p>
 
           {/* Text box */}
@@ -136,10 +155,11 @@ export function ChatWidget() {
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={onKeyDown}
+              maxLength={MAX_MESSAGE_LENGTH}
               placeholder="Write your message…"
               className="field-sizing-content max-h-32 min-h-9 flex-1 resize-none rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             />
-            <Button type="submit" size="icon-lg" disabled={!draft.trim()} aria-label="Send message">
+            <Button type="submit" size="icon-lg" disabled={!draft.trim() || isWaiting} aria-label="Send message">
               <SendHorizontal />
             </Button>
           </form>
@@ -160,13 +180,21 @@ export function ChatWidget() {
 }
 
 // A message from Cholo's side, with a small bot icon.
-function BotBubble({ text }: { text: string }) {
+function BotBubble({ text, isError, isTyping }: { text: string; isError?: boolean; isTyping?: boolean }) {
   return (
     <div className="flex items-end gap-2">
       <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted">
         <Bot className="size-4 text-muted-foreground" aria-hidden />
       </span>
-      <p className="max-w-[80%] rounded-2xl rounded-bl-sm bg-muted px-3 py-2 text-sm whitespace-pre-wrap">{text}</p>
+      <p
+        className={
+          "max-w-[80%] rounded-2xl rounded-bl-sm px-3 py-2 text-sm whitespace-pre-wrap " +
+          (isError ? "bg-destructive/10 text-destructive" : "bg-muted") +
+          (isTyping ? " animate-pulse text-muted-foreground" : "")
+        }
+      >
+        {text}
+      </p>
     </div>
   )
 }

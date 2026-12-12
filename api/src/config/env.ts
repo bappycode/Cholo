@@ -8,7 +8,8 @@ const getEnvValue = (key:string) => {
 export const getGemeniKey = () => {
     const values = {
         gemeni_api_key: getEnvValue('GEMENI_API_KEY'),
-        gemeni_model: getEnvValue('GEMENI_AI_MODEL')
+        // '' when missing from .env: then Gemini answers with an error instead of the code not compiling.
+        gemeni_model: getEnvValue('GEMENI_AI_MODEL') ?? ''
     }
     return values
 }
