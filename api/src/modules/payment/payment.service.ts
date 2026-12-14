@@ -5,17 +5,12 @@ import { bookingsCollection, type Booking } from "../bookings/booking.model.ts";
 import { bookingsService } from "../bookings/booking.service.ts";
 import type { SessionUser } from "../../../middleware/getSession.ts";
 import paymentCollection from "./payment.model.ts";
-import type { Payment } from "./payment.model.ts";
 
 // SSLCommerz store details from .env
 const store_id = process.env.SSLCOMMERZ_STORE_ID;
 const store_passwd = process.env.SSLCOMMERZ_STORE_PASSWORD;
 const is_live = process.env.SSLCOMMERZ_IS_LIVE === 'true'; // false = sandbox
 
-const loadAllPayment = async (): Promise<Payment[]> => {
-    const cursor = await  paymentCollection.find();
-    return cursor.toArray();
-}
 
 // Where SSLCommerz sends the customer's browser back to: this API's payment routes.
 const paymentUrl = (path: string) => `${process.env.SERVER_HOST_URL}/api/v1/payments${path}`;
@@ -175,7 +170,6 @@ const hasPaymentFailed = (bookingId: string): Promise<boolean> => {
 }
 
 export default {
-    loadAllPayment,
     createPaymentSession,
     validatePayment,
     confirmPaidBooking,

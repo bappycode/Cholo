@@ -280,10 +280,7 @@ const getPassengerBooking = async (passengerId: string, bookingId: string) => {
   return toBookingResponse(booking);
 };
 
-const getAllBookings = async () => bookingsCollection.find().toArray();
-
 export const bookingsService = {
-  getAllBookings,
   createBooking,
   holdBooking,
   findBookingById,

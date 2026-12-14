@@ -1,12 +1,14 @@
 import { Router } from "express";
+import rateLimit from "../../../middleware/rateLimit.ts";
 import verifyPassenger from "../../../middleware/verifyPassenger.ts";
 import { bookingsController } from "./bookings.controller.ts";
 import { db } from "../../config/db.ts";
 
 const bookingsRouter = Router();
+// Booking and holding seats: 20 a minute per passenger is plenty for a person, not for a script.
+const limitBooking = rateLimit(20);
 
-bookingsRouter.get('/', bookingsController.getAllBookings);
-bookingsRouter.post('/', verifyPassenger, bookingsController.createBooking);
+bookingsRouter.post('/', verifyPassenger, limitBooking, bookingsController.createBooking);
 // bookingsRouter.get('/agg' , async (req, res) => {
 //     // const pipeline = [
 //     //     { $match: {status: 'Confirmed'}},
@@ -44,7 +46,7 @@ bookingsRouter.post('/', verifyPassenger, bookingsController.createBooking);
 //     res.send({Data: documents});
 // })
 bookingsRouter.get('/:id', verifyPassenger, bookingsController.getMyBooking);
-bookingsRouter.post('/:id/hold', verifyPassenger, bookingsController.holdBooking);
+bookingsRouter.post('/:id/hold', verifyPassenger, limitBooking, bookingsController.holdBooking);
 
 
 export default bookingsRouter;

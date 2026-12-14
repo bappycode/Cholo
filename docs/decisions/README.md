@@ -26,6 +26,7 @@ Canonical record of approved decisions for Cholo.
 - `0022-ipn-validation-and-safe-double-confirmation.md` — IPN route validates with SSLCommerz like the success return; VALIDATED accepted on match; IPN and browser arriving together confirm once.
 - `0023-late-payment-refund-failed-check-and-risk.md` — Late payment refunded automatically with "Ticket holding expired"; /payments/failed asks SSLCommerz first; risk_level 1 confirmed; mismatch logged only; confirm in one transaction.
 - `0024-dashboard-apis.md` — Passenger, operator and admin dashboard APIs (aggregation pipelines, indexes); ticket sales without commission; credit balance still waits for RQ-04.
-- `0025-chat-widget-design.md` — Chat button and window for every signed-in role; messages posted to POST /chats/message and answered by Gemini.
+- `0025-chat-widget-design.md` — Chat button and window for every signed-in role; answered by Gemini from the user's own dashboard data and the FAQ (`chat-faq.md`) only.
+- `0026-api-security-hardening.md` — Open data and test routes removed, rate limits, safer redirect and errors, `helmet`.
 
 Add new records here only after a decision is explicitly approved. Keep `AGENTS.md` and `README.md` synchronized with this log.

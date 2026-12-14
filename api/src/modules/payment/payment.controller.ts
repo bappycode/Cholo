@@ -3,11 +3,6 @@ import 'dotenv/config';
 import { bookingsService } from '../bookings/booking.service.ts';
 import paymentService from './payment.service.ts';
 
-const paymentController = async (req: Request, res: Response) => {
-    const payments = await paymentService.loadAllPayment();
-    res.send({ payments });
-
-}
 
 // The web app's result pages, with the booking they are about.
 const clientPage = (path: string, bookingId: string, reason?: string) => {
@@ -100,7 +95,6 @@ const paymentFailed = async (req: Request, res: Response) => {
 }
 
 export default {
-    paymentController,
     initPayment,
     paymentSuccess,
     paymentIpn,

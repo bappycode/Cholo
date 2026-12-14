@@ -2,10 +2,6 @@ import type { Request, Response } from "express";
 import { isBookableDate, isDateText } from "../trips/trip-date.ts";
 import { bookingsService, MAX_SEATS_PER_BOOKING } from "./booking.service.ts";
 
-const getAllBookings = async (req: Request, res: Response) => {
-    const bookings = await bookingsService.getAllBookings();
-    res.send({Data: bookings});
-}
 
 const createBooking = async (req: Request, res: Response) => {
   const { busId, routeIndex, date, seats } = req.body ?? {};
@@ -70,7 +66,6 @@ const getMyBooking = async (req: Request<{ id: string }>, res: Response) => {
 };
 
 export const bookingsController = {
-    getAllBookings,
     createBooking,
     holdBooking,
     getMyBooking,

@@ -15,19 +15,20 @@ type PayButtonProps = {
 export function PayButton({ bookingId, totalPaisa }: PayButtonProps) {
   const router = useRouter()
   const [error, setError] = useState<string>()
-  const [isLeaving, setIsLeaving] = useState(false)
+  const [isClicked, setIsClicked] = useState(false) // stays true until the page is reloaded
   const [isPending, startTransition] = useTransition()
 
   function pay() {
+    // One click only: a second click could open a second payment for the same booking.
+    setIsClicked(true)
     setError(undefined)
     startTransition(async () => {
       const result = await payForBooking(bookingId)
       if (result.url) {
-        setIsLeaving(true) // keep the button disabled while the browser leaves for SSLCommerz
         window.location.assign(result.url)
         return
       }
-      setError(result.error ?? "Payment could not be started. Please try again.")
+      setError(result.error ?? "Payment could not be started. Reload the page to try again.")
       router.refresh() // the booking may have closed, for example when a seat was taken
     })
   }
@@ -39,8 +40,8 @@ export function PayButton({ bookingId, totalPaisa }: PayButtonProps) {
           {error}
         </p>
       ) : null}
-      <Button size="lg" className="w-full" disabled={isPending || isLeaving} onClick={pay}>
-        {isPending || isLeaving ? "Opening payment…" : `Pay ${formatBdt(totalPaisa / 100)}`}
+      <Button size="lg" className="w-full" disabled={isClicked} onClick={pay}>
+        {isPending ? "Opening payment…" : `Pay ${formatBdt(totalPaisa / 100)}`}
       </Button>
     </div>
   )

@@ -1,7 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 import { Router } from "express";
+import rateLimit from "../../../middleware/rateLimit.ts";
 import verifySignedIn from "../../../middleware/verifySignedIn.ts";
 import { getGemeniKey } from "../../config/env.ts";
+import { buildInstructions, getChatData } from "./chat.data.ts";
 
 
 export const chatRouter = Router();
@@ -9,33 +11,11 @@ const env = getGemeniKey();
 
 const ai = new GoogleGenAI({ apiKey: env.gemeni_api_key});
 
-chatRouter.get('/general', async (req, res) => {
-    const interaction = await ai.interactions.create({
-        model: env.gemeni_model,
-        input: "explain in one line: how tomato becomes red"
-    })
-    console.log(interaction.output_text)
-    res.send({"Message": interaction.output_text})
-});
-
-chatRouter.get('/stream', async (req, res) => {
-    res.setHeader("Content-Type", "text/plain");
-    const stream = await ai.interactions.create({
-  model: env.gemeni_model,
-  input: "Explain in one line: how AI works",
-  stream: true,
-});
-for await (const event of stream) {
-  console.log(event);
-}
-res.end()
-})
-
 // The chat box: the web app posts { message } and gets back { reply }.
 // Only signed-in users (any role), so strangers cannot use up the Gemini key.
 const MAX_MESSAGE_LENGTH = 1000; // characters; keeps one message from being huge
 
-chatRouter.post('/message', verifySignedIn, async (req, res) => {
+chatRouter.post('/message', verifySignedIn, rateLimit(10), async (req, res) => {
     // 1. Read and check the message from the request body.
     const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     if (!message) {
@@ -47,10 +27,16 @@ chatRouter.post('/message', verifySignedIn, async (req, res) => {
         return;
     }
 
-    // 2. Ask Gemini, the same way as /general above, but with the user's message.
+    // 2. Ask Gemini with the user's message, plus the rules and this user's own data (see chat.data.ts).
     try {
+        const user = res.locals.user; // set by verifySignedIn from the sign-in cookie
+        const data = await getChatData(user);
+
         const interaction = await ai.interactions.create({
             model: env.gemeni_model,
+            system_instruction: buildInstructions(user, data),
+            // Without this the model "thinks" for over a minute; minimal answers in seconds.
+            generation_config: { thinking_level: 'minimal' },
             input: message,
         });
         res.send({ reply: interaction.output_text });
