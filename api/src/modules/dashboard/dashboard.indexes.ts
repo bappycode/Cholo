@@ -28,4 +28,8 @@ export const createDashboardIndexes = () =>
 
     // Admin users by role
     usersCollection.createIndex({ role: 1 }),
+
+    // Bookings tables, newest first: the operator's own, and all of them for the admin
+    bookingsCollection.createIndex({ operatorId: 1, createdAt: -1 }),
+    bookingsCollection.createIndex({ createdAt: -1 }),
   ]);

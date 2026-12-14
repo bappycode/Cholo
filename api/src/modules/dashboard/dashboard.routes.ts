@@ -17,11 +17,13 @@ dashboardRouter.get("/operator/summary", verifyOperator, c.operatorSummary);
 dashboardRouter.get("/operator/sales-by-bus", verifyOperator, c.operatorSalesByBus);
 dashboardRouter.get("/operator/sales-by-day", verifyOperator, c.operatorSalesByDay);
 dashboardRouter.get("/operator/upcoming-trips", verifyOperator, c.operatorUpcomingTrips);
+dashboardRouter.get("/operator/bookings", verifyOperator, c.operatorBookings);
 
 // Admin: the whole platform.
 dashboardRouter.get("/admin/summary", verifyAdmin, c.adminSummary);
 dashboardRouter.get("/admin/sales-by-operator", verifyAdmin, c.adminSalesByOperator);
 dashboardRouter.get("/admin/sales-by-day", verifyAdmin, c.adminSalesByDay);
 dashboardRouter.get("/admin/payment-problems", verifyAdmin, c.adminPaymentProblems);
+dashboardRouter.get("/admin/bookings", verifyAdmin, c.adminBookings);
 
 export default dashboardRouter;

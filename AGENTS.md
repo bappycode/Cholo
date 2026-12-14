@@ -35,7 +35,7 @@ No application code, database schema, API implementation, dependency installatio
 | Authentication | Better Auth (`0012`) |
 | Email delivery | Resend (`0012`) |
 
-Canonical records: `0001` through `0026` in `docs/decisions/`. Stage 1 questions are closed in `docs/01-discovery/OPEN_QUESTIONS.md`; unresolved implementation constraints remain below.
+Canonical records: `0001` through `0027` in `docs/decisions/`. Stage 1 questions are closed in `docs/01-discovery/OPEN_QUESTIONS.md`; unresolved implementation constraints remain below.
 
 ## Unresolved constraints — do not resolve silently
 

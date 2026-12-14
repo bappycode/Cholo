@@ -1,10 +1,13 @@
-import { Banknote, BusFront, LayoutDashboard, Wallet } from "lucide-react"
+import { Banknote, BusFront, LayoutDashboard, Ticket, Wallet } from "lucide-react"
 
 import type { NavGroup } from "@/components/dashboard/nav-types"
 
 export const operatorNavGroups: NavGroup[] = [
   {
-    items: [{ label: "Overview", href: "/dashboard", icon: <LayoutDashboard aria-hidden /> }],
+    items: [
+      { label: "Overview", href: "/dashboard", icon: <LayoutDashboard aria-hidden /> },
+      { label: "Bookings", href: "/dashboard/bookings", icon: <Ticket aria-hidden /> },
+    ],
   },
   {
     label: "Fleet",

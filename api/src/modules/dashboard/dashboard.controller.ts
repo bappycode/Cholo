@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { adminDashboard } from "./admin.service.ts";
+import { listBookings } from "./booking-list.ts";
 import { readPage } from "./dashboard.shared.ts";
 import { operatorDashboard } from "./operator.service.ts";
 import { passengerDashboard } from "./passenger.service.ts";
@@ -42,6 +43,10 @@ const operatorUpcomingTrips = async (req: Request, res: Response) => {
   res.send({ trips: await operatorDashboard.getUpcomingTrips(res.locals.operatorId) });
 };
 
+const operatorBookings = async (req: Request, res: Response) => {
+  res.send({ bookings: await listBookings({ role: "OPERATOR", operatorId: res.locals.operatorId }) });
+};
+
 // ---- Admin ----
 
 const adminSummary = async (req: Request, res: Response) => {
@@ -60,8 +65,12 @@ const adminPaymentProblems = async (req: Request, res: Response) => {
   res.send(await adminDashboard.getPaymentProblems());
 };
 
+const adminBookings = async (req: Request, res: Response) => {
+  res.send({ bookings: await listBookings({ role: "ADMIN" }) });
+};
+
 export const dashboardController = {
   passengerSummary, passengerBookings, passengerRefunds,
-  operatorSummary, operatorSalesByBus, operatorSalesByDay, operatorUpcomingTrips,
-  adminSummary, adminSalesByOperator, adminSalesByDay, adminPaymentProblems,
+  operatorSummary, operatorSalesByBus, operatorSalesByDay, operatorUpcomingTrips, operatorBookings,
+  adminSummary, adminSalesByOperator, adminSalesByDay, adminPaymentProblems, adminBookings,
 };

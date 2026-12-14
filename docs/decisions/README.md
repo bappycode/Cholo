@@ -28,5 +28,6 @@ Canonical record of approved decisions for Cholo.
 - `0024-dashboard-apis.md` — Passenger, operator and admin dashboard APIs (aggregation pipelines, indexes); ticket sales without commission; credit balance still waits for RQ-04.
 - `0025-chat-widget-design.md` — Chat button and window for every signed-in role; answered by Gemini from the user's own dashboard data and the FAQ (`chat-faq.md`) only.
 - `0026-api-security-hardening.md` — Open data and test routes removed, rate limits, safer redirect and errors, `helmet`.
+- `0027-bookings-pages-for-admin-and-operator.md` — Bookings table for admins and operators; operators see their own buses and passenger names only.
 
 Add new records here only after a decision is explicitly approved. Keep `AGENTS.md` and `README.md` synchronized with this log.
